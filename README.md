@@ -45,3 +45,4 @@ npm run data:real -- --start 2015-01 --end 2024-12      # überschreibt public/d
 4. Gesamtmenge in mm (pro Jahr bzw. pro Monat)
 
 Filter: Jahr, Monat. Suche: ca. 50 Städte (keine PLZ). 3D-Modus: Höhe = Gesamtmenge.
+Relief-Modus („Papercut“): Zellwerte werden auf ein Raster geglättet und per `d3-contour` in Höhenstufen geschnitten; im 3D-Modus entstehen echte Papierlagen. Farbskala dort ×1,5 statt ×2 (geglättete Werte streuen weniger), die Legende passt sich an. URL-Parameter `r=1`.

@@ -17,10 +17,12 @@
     "@deck.gl/layers": "^10.0.0",
     "@deck.gl/mapbox": "^10.0.0",
     "@deck.gl/maplibre": "^10.0.0",
+    "d3-contour": "^4.0.3",
     "h3-js": "^4.5.0",
     "maplibre-gl": "^6.23.1"
   },
   "devDependencies": {
+    "@types/d3-contour": "^3.0.6",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   }

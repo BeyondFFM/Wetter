@@ -5,6 +5,7 @@ import { MapLibreOverlay } from '@deck.gl/maplibre';
 import { H3HexagonLayer } from '@deck.gl/geo-layers';
 import { GeoJsonLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { latLngToCell } from 'h3-js';
+import { contours } from 'd3-contour';
 import { aggregate, availableMonths, hourlyProfile, loadDataset, type Agg, type Dataset } from './data';
 import { CITIES } from './cities';
 
@@ -30,7 +31,7 @@ const seq = (mm: number, r: { min: number; mid: number; max: number }) =>
 const css = (c: RGB) => `rgb(${c.join(',')})`;
 
 // ---------- Zustand ----------
-const state = { metric: 0, year: 0, month: 0, sel: -1, extruded: false };
+const state = { metric: 0, year: 0, month: 0, sel: -1, extruded: false, relief: false };
 let ds: Dataset, agg: Agg, avail: number[] = [];
 const fullYear = () => avail.length === 12;
 const spanLabel = () => (avail.length === 1 ? MONTHS[avail[0] - 1] : `${MONTHS[avail[0] - 1]}–${MONTHS[avail.at(-1)! - 1]}`);
@@ -39,6 +40,7 @@ let range = { min: 0, mid: 0.5, max: 1 };
 
 const hash = new URLSearchParams(location.hash.slice(1));
 state.metric = Number(hash.get('m') ?? 0); state.year = Number(hash.get('y') ?? 0); state.month = Number(hash.get('mo') ?? 0);
+state.relief = hash.get('r') === '1';
 
 const value = (i: number) => (state.metric === 3 ? agg.total[i] : state.metric === 2 ? agg.lrWet[i] : agg.lrRate[i]);
 const fillColor = (i: number): [number, number, number, number] => {
@@ -55,6 +57,85 @@ const nearestCity = (i: number) => CITIES.reduce((b, c) => {
   return d < b[1] ? ([c[0], d] as [string, number]) : b;
 }, ['', 1e9] as [string, number])[0];
 const periodText = () => `${state.month ? MONTHS[state.month - 1] : 'Jahr'}${state.year ? ' ' + state.year : ''}`;
+
+// ---------- Relief (Isobänder, „Papercut“) ----------
+// Die Hexagon-Werte werden auf ein feines Raster geglättet und in Stufen geschnitten (d3-contour).
+// Jede Stufe ist ein Polygon „Wert ≥ Schwelle“; gestapelt (und im 3D-Modus extrudiert) ergibt das Papierlagen.
+const REL = { gx: 300, l0: 5.6, l1: 15.3, a0: 47.1, a1: 55.2, sigma2: 0.014, cutoff2: 0.04, layerM: 1500 };
+const KX = Math.cos((51 * Math.PI) / 180);
+const REL_GY = Math.round((REL.gx * (REL.a1 - REL.a0)) / ((REL.l1 - REL.l0) * KX));
+interface Band { type: 'Feature'; geometry: { type: 'MultiPolygon'; coordinates: number[][][][] }; properties: { v: number; k: number } }
+interface ReliefCache { inside: Uint8Array; off: Uint32Array; idx: Int32Array; w: Float32Array }
+let reliefCache: ReliefCache | null = null;
+let reliefBands: Band[] = [];
+let reliefLevels = 1;
+
+/** Einmalig: welche Rasterpunkte liegen in Deutschland, und welche Zellen tragen mit welchem Gewicht zu ihnen bei. */
+function buildReliefCache(): ReliefCache {
+  const { gx, l0, l1, a0, a1 } = REL, gy = REL_GY, n = gx * gy;
+  const inCells = new Set(ds.cells);
+  const BX = 0.35, BY = 0.2, bins = new Map<number, number[]>();
+  const key = (x: number, y: number) => x * 1000 + y;
+  ds.cells.forEach((_, i) => {
+    const k = key(Math.floor(ds.lon[i] / BX), Math.floor(ds.lat[i] / BY));
+    const b = bins.get(k);
+    if (b) b.push(i); else bins.set(k, [i]);
+  });
+  const inside = new Uint8Array(n), off = new Uint32Array(n + 1), idx: number[] = [], w: number[] = [];
+  for (let y = 0; y < gy; y++) {
+    const la = a1 - ((y + 0.5) / gy) * (a1 - a0);
+    for (let x = 0; x < gx; x++) {
+      const p = y * gx + x, lo = l0 + ((x + 0.5) / gx) * (l1 - l0);
+      off[p] = idx.length;
+      if (!inCells.has(latLngToCell(la, lo, ds.meta.res))) continue;
+      inside[p] = 1;
+      const bx = Math.floor(lo / BX), by = Math.floor(la / BY);
+      for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+        for (const i of bins.get(key(bx + dx, by + dy)) ?? []) {
+          const d2 = ((ds.lon[i] - lo) * KX) ** 2 + (ds.lat[i] - la) ** 2;
+          if (d2 < REL.cutoff2) { idx.push(i); w.push(Math.exp(-d2 / REL.sigma2)); }
+        }
+      }
+    }
+  }
+  off[n] = idx.length;
+  return { inside, off, idx: Int32Array.from(idx), w: Float32Array.from(w) };
+}
+
+function reliefThresholds(): number[] {
+  if (state.metric === 3) {
+    const s = [...agg.total].sort((a, b) => a - b);
+    const lo = s[Math.floor(s.length * 0.02)], hi = s[Math.floor(s.length * 0.99)];
+    return Array.from({ length: 14 }, (_, k) => lo + ((hi - lo) * k) / 13);
+  }
+  return Array.from({ length: 15 }, (_, k) => -0.7 + k * 0.1);
+}
+
+function buildRelief() {
+  const c = (reliefCache ??= buildReliefCache());
+  const { gx, l0, l1, a0, a1 } = REL, gy = REL_GY, n = gx * gy;
+  const th = reliefThresholds(), get = (i: number) => (state.metric === 3 ? agg.total[i] : value(i));
+  const vals = new Float64Array(ds.cells.length);
+  for (let i = 0; i < vals.length; i++) vals[i] = get(i);
+  const lo = th[0] + 1e-6, hi = th[th.length - 1] + 1;
+  const f = new Float64Array(n);
+  for (let p = 0; p < n; p++) {
+    if (!c.inside[p]) { f[p] = -1e9; continue; }
+    let s = 0, ws = 0;
+    for (let k = c.off[p]; k < c.off[p + 1]; k++) { s += c.w[k] * vals[c.idx[k]]; ws += c.w[k]; }
+    f[p] = Math.min(hi, Math.max(lo, ws ? s / ws : lo));
+  }
+  const px = ([x, y]: number[]) => [l0 + (x / gx) * (l1 - l0), a1 - (y / gy) * (a1 - a0)];
+  reliefLevels = th.length;
+  reliefBands = contours().size([gx, gy]).thresholds(th)(f as unknown as number[]).map((m, k) => ({
+    type: 'Feature', properties: { v: m.value, k },
+    geometry: { type: 'MultiPolygon', coordinates: m.coordinates.map((poly) => poly.map((ring) => ring.map(px))) },
+  }));
+}
+
+// Geglättete Werte streuen weniger als Einzelzellen: Relief nutzt die volle Farbskala schon bei ×1,5 statt ×2.
+const REL_SPAN = 0.55, REL_FACTOR = 2 ** REL_SPAN;
+const reliefColor = (v: number): RGB => (state.metric === 3 ? seq(v, range) : div(Math.max(-1, Math.min(1, (v + 0.05) / REL_SPAN))));
 
 // ---------- Karte ----------
 maplibregl.setWorkerUrl(workerUrl);
@@ -75,7 +156,7 @@ function layers() {
   const norm = (i: number) => (agg.total[i] - range.min) / (range.max - range.min || 1);
   return [
     new H3HexagonLayer<number>({
-      id: 'hex', data: idx, getHexagon: (i) => ds.cells[i], pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 70],
+      id: 'hex', data: idx, getHexagon: (i) => ds.cells[i], visible: !state.relief, pickable: true, autoHighlight: true, highlightColor: [255, 255, 255, 70],
       filled: true, extruded: state.extruded, stroked: false, coverage: 0.96,
       getFillColor: fillColor, getElevation: (i) => 2000 + norm(i) * 45000, elevationScale: 1,
       material: { ambient: 0.6, diffuse: 0.6, shininess: 20 },
@@ -84,6 +165,14 @@ function layers() {
       onHover: (info) => hover(info.index, info.x, info.y),
       onClick: (info) => { if (info.index >= 0) select(info.index, false); },
     }),
+    ...(state.relief ? [new GeoJsonLayer<Band['properties']>({
+      id: 'relief', data: reliefBands as never, pickable: false, filled: true, stroked: !state.extruded, extruded: state.extruded, wireframe: false,
+      getFillColor: (f) => [...reliefColor((f as unknown as Band).properties.v), 238],
+      getElevation: (f) => ((f as unknown as Band).properties.k + 1) * REL.layerM,
+      getLineColor: [255, 255, 255, 50], lineWidthMinPixels: 0.8,
+      material: { ambient: 0.45, diffuse: 0.75, shininess: 14 },
+      updateTriggers: { getFillColor: key, getElevation: key },
+    })] : []),
     new GeoJsonLayer({ id: 'states', data: import.meta.env.BASE_URL + 'data/states.geojson', filled: false, stroked: true, getLineColor: [255, 255, 255, 55], lineWidthMinPixels: 1, pickable: false }),
     new ScatterplotLayer({ id: 'city-dots', data: CITIES.filter((c) => c[3]), getPosition: (c: (typeof CITIES)[0]) => [c[1], c[2]], getFillColor: [16, 20, 32, 255], stroked: true, getLineColor: [255, 255, 255, 255], lineWidthMinPixels: 1.2, radiusMinPixels: 3, radiusMaxPixels: 3.5, parameters: { depthCompare: 'always' } }),
     new TextLayer({
@@ -91,7 +180,13 @@ function layers() {
       getSize: 12, getColor: [16, 20, 32, 255], getTextAnchor: 'start', getAlignmentBaseline: 'center', getPixelOffset: [8, 0],
       characterSet: 'auto', fontFamily: 'Inter, system-ui, -apple-system, sans-serif', fontWeight: 500, fontSettings: { sdf: true }, outlineWidth: 3, outlineColor: [255, 255, 255, 235], parameters: { depthCompare: 'always' },
     }),
-    ...(state.sel >= 0 ? [new H3HexagonLayer<number>({
+    // Relief: Auswahl als Ring über dem Papier (Hex-Umriss läge unter den Lagen)
+    ...(state.relief && state.sel >= 0 ? [new ScatterplotLayer({
+      id: 'sel-ring', data: [state.sel], getPosition: (i: number) => [ds.lon[i], ds.lat[i], state.extruded ? (reliefLevels + 1) * REL.layerM : 0],
+      filled: false, stroked: true, getLineColor: [255, 255, 255, 255], lineWidthMinPixels: 2.5, radiusMinPixels: 9, radiusMaxPixels: 14, parameters: { depthCompare: 'always' },
+      updateTriggers: { getPosition: [state.extruded, reliefLevels] },
+    })] : []),
+    ...(!state.relief && state.sel >= 0 ? [new H3HexagonLayer<number>({
       id: 'sel', data: [state.sel], getHexagon: (i) => ds.cells[i], filled: false, stroked: true, extruded: false, getLineColor: [255, 255, 255, 255], lineWidthMinPixels: 2.5, coverage: 0.96,
     })] : []),
   ];
@@ -137,7 +232,8 @@ function updatePanels() {
   } else {
     bar.style.background = `linear-gradient(90deg,${css(DAY)},${css(CENTER)} 50%,${css(NIGHT)})`;
     const s = (r: number) => `${nf((100 * r * agg.hN) / (r * agg.hN + agg.hD))} %`;
-    ticks.innerHTML = (state.metric === 1 ? [s(0.5), s(1) + ' (zeitproportional)', s(2)] : ['Tag ×2', 'gleich', 'Nacht ×2']).map((t) => `<span>${t}</span>`).join('');
+    const f = state.relief ? REL_FACTOR : 2, fl = `×${nf(f, 1)}`;
+    ticks.innerHTML = (state.metric === 1 ? [s(1 / f), s(1) + ' (zeitproportional)', s(f)] : [`Tag ${fl}`, 'gleich', `Nacht ${fl}`]).map((t) => `<span>${t}</span>`).join('');
   }
   updateSelection();
 }
@@ -181,11 +277,13 @@ function recompute() {
   agg = aggregate(ds, { year: state.year, month: state.month });
   const sorted = [...agg.total].sort((a, b) => a - b);
   range = { min: sorted[0], mid: sorted[sorted.length >> 1], max: sorted.at(-1)! };
+  if (state.relief) buildRelief();
   updatePanels(); redraw(); syncHash();
 }
 function syncHash() {
   const p = new URLSearchParams({ m: String(state.metric), y: String(state.year), mo: String(state.month) });
   if (state.sel >= 0) p.set('c', ds.cells[state.sel]);
+  if (state.relief) p.set('r', '1');
   history.replaceState(null, '', '#' + p);
 }
 function seg(el: HTMLElement, labels: string[], current: number, on: (i: number) => void) {
@@ -222,6 +320,20 @@ async function init() {
     state.extruded = !state.extruded; b3.setAttribute('aria-pressed', String(state.extruded));
     map.easeTo({ pitch: state.extruded ? 52 : 0, bearing: state.extruded ? -12 : 0, duration: 800 }); redraw();
   };
+  // Relief: Papier-Polygone sind nicht pickbar -> Zelle über die Mausposition auf der Karte bestimmen
+  const cellIndex = new Map(ds.cells.map((c, i) => [c, i] as const));
+  const cellAt = (e: maplibregl.MapMouseEvent) => cellIndex.get(latLngToCell(e.lngLat.lat, e.lngLat.lng, ds.meta.res)) ?? -1;
+  map.on('mousemove', (e) => { if (state.relief) hover(cellAt(e), e.point.x, e.point.y); });
+  map.on('mouseout', () => { if (state.relief) tip.style.opacity = '0'; });
+  map.on('click', (e) => { if (!state.relief) return; const i = cellAt(e); if (i >= 0) select(i, false); });
+  const bR = $('toggleRelief');
+  bR.setAttribute('aria-pressed', String(state.relief));
+  bR.onclick = () => {
+    state.relief = !state.relief; bR.setAttribute('aria-pressed', String(state.relief));
+    tip.style.opacity = '0';
+    if (state.relief) { buildRelief(); if (!state.extruded) b3.click(); }
+    updatePanels(); redraw(); syncHash();
+  };
   $('rank').onclick = (e) => { const li = (e.target as HTMLElement).closest('li'); if (li) select(Number(li.dataset.i), true); };
 
   $('cities').innerHTML = CITIES.map((c) => `<option value="${c[0]}">`).join('');
@@ -237,5 +349,6 @@ async function init() {
   const c0 = hash.get('c');
   if (c0 && ds.cells.includes(c0)) state.sel = ds.cells.indexOf(c0);
   recompute();
+  if (state.relief && !state.extruded) b3.click();
 }
 init();
