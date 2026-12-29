@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nachtregen – Wo regnet es nachts mehr als tagsüber?</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Ccircle cx=%278%27 cy=%278%27 r=%276%27 fill=%27%238b7bff%27/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <section class="panel controls">
+    <h1>Nachtregen-Index <small id="subtitle">Wo regnet es nachts stärker als tagsüber?</small></h1>
+    <div class="seg" id="metric"></div>
+    <div class="row">
+      <select id="year" aria-label="Jahr"></select>
+      <div class="seg months" id="months" aria-label="Monat"></div>
+      <button id="toggle3d" class="chip" aria-pressed="false">3D</button>
+    </div>
+  </section>
+
+  <aside class="side">
+    <div class="panel card">
+      <h2>Ort suchen</h2>
+      <input id="search" list="cities" placeholder="Stadt eingeben …" autocomplete="off">
+      <datalist id="cities"></datalist>
+      <div class="note" id="selection"></div>
+    </div>
+    <div class="panel card">
+      <h2>Deutschland gesamt</h2>
+      <div class="kpi" id="kpi"></div>
+      <div class="note" id="kpi-note"></div>
+    </div>
+    <div class="panel card">
+      <h2 id="rank-title">Top 5</h2>
+      <ol class="rank" id="rank"></ol>
+    </div>
+    <div class="panel card">
+      <h2>Tagesgang</h2>
+      <svg id="spark" viewBox="0 0 240 84"></svg>
+      <div class="note" id="spark-note"></div>
+    </div>
+    <div class="panel card note" id="source"></div>
+  </aside>
+
+  <div class="panel legend">
+    <div id="legend-title"></div>
+    <div class="bar" id="legend-bar"></div>
+    <div class="ticks" id="legend-ticks"></div>
+  </div>
+  <div id="tip" role="tooltip"></div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

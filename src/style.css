@@ -1,0 +1,55 @@
+:root {
+  --bg: #0b0e16; --panel: rgba(16, 20, 32, .74); --line: rgba(255, 255, 255, .09);
+  --text: #e4e8f3; --muted: #8590a8; --night: #8b7bff; --day: #f0b45a; --accent: #7a68ff;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+#map { position: fixed; inset: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+.controls { position: absolute; top: 16px; left: 16px; padding: 14px 16px; width: 330px; z-index: 2; }
+h1 { margin: 0 0 12px; font-size: 15px; font-weight: 600; letter-spacing: .01em; }
+h1 small { display: block; margin-top: 3px; font-size: 12px; font-weight: 400; color: var(--muted); }
+h2 { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: rgba(255, 255, 255, .05); border-radius: 10px; }
+.seg button, .chip { all: unset; cursor: pointer; font-size: 12px; padding: 6px 10px; border-radius: 7px; color: var(--muted); }
+.seg button:hover, .chip:hover { color: var(--text); }
+.seg button.on, .chip[aria-pressed="true"] { background: rgba(255, 255, 255, .13); color: #fff; }
+.chip { background: rgba(255, 255, 255, .05); border-radius: 10px; }
+.months button { padding: 6px 7px; }
+select, input { font: inherit; font-size: 13px; color: var(--text); background: rgba(255, 255, 255, .06); border: 1px solid var(--line); border-radius: 9px; padding: 7px 10px; }
+select { font-size: 12px; }
+input { width: 100%; }
+input:focus, select:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.side { position: absolute; top: 16px; right: 16px; bottom: 16px; width: 290px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; z-index: 2; scrollbar-width: none; }
+.card { padding: 14px; flex: none; }
+.kpi { font-size: 28px; font-weight: 600; letter-spacing: -.02em; }
+.kpi span { font-size: 12px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.note { font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.note b { color: var(--text); font-weight: 600; }
+#selection { margin-top: 8px; }
+.rank { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.rank li { display: flex; justify-content: space-between; padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; }
+.rank li:first-child { border-top: 0; padding-top: 0; }
+.rank li:hover span { color: #fff; }
+.rank em { font-style: normal; color: var(--night); font-variant-numeric: tabular-nums; }
+#spark { width: 100%; display: block; margin-bottom: 6px; }
+.badge { display: inline-block; font-size: 10px; border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; margin-right: 6px; }
+.badge.demo { color: var(--day); border-color: rgba(240, 180, 90, .4); }
+.legend { position: absolute; left: 16px; bottom: 16px; padding: 12px 14px; width: 250px; z-index: 2; font-size: 11px; color: var(--muted); }
+.bar { height: 8px; border-radius: 4px; margin: 7px 0 4px; }
+.ticks { display: flex; justify-content: space-between; }
+#tip { position: fixed; pointer-events: none; z-index: 5; opacity: 0; transition: opacity .1s; background: rgba(16, 20, 32, .94); border: 1px solid #2b3350; border-radius: 10px; padding: 9px 11px; font-size: 12px; line-height: 1.5; min-width: 170px; }
+#tip b { font-weight: 600; }
+#tip .m { color: var(--muted); }
+.maplibregl-ctrl-bottom-right { margin-right: 306px; }
+.maplibregl-ctrl-attrib { background: rgba(11, 14, 22, .6) !important; color: var(--muted) !important; font-size: 10px; }
+.maplibregl-ctrl-attrib a { color: var(--muted) !important; }
+@media (max-width: 980px) {
+  .controls { right: 16px; width: auto; }
+  .side { position: static; width: auto; margin: 0 16px 16px; }
+  #map { position: relative; height: 70vh; }
+  .legend { bottom: auto; top: calc(70vh - 110px); }
+  .maplibregl-ctrl-bottom-right { margin-right: 0; }
+}

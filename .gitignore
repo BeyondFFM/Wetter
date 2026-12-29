@@ -1,0 +1,8 @@
+node_modules
+dist
+.DS_Store
+pipeline/.venv
+pipeline/cache
+pipeline/downloads
+.playwright-mcp
+shot*.png

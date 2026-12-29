@@ -1,0 +1,27 @@
+{
+  "name": "nachtregen",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "data:cells": "node scripts/make-cells.mjs",
+    "data:demo": "node scripts/make-demo-data.mjs",
+    "data:real": "pipeline/.venv/bin/python pipeline/build_radolan.py"
+  },
+  "dependencies": {
+    "@deck.gl/core": "^10.0.0",
+    "@deck.gl/geo-layers": "^10.0.0",
+    "@deck.gl/layers": "^10.0.0",
+    "@deck.gl/mapbox": "^10.0.0",
+    "@deck.gl/maplibre": "^10.0.0",
+    "h3-js": "^4.5.0",
+    "maplibre-gl": "^6.23.1"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

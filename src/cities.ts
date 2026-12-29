@@ -1,0 +1,21 @@
+// Städte für Suche und Karten-Labels: [Name, Lon, Lat, Label auf der Karte]
+export const CITIES: [string, number, number, boolean][] = [
+  ['Berlin', 13.405, 52.52, true], ['Hamburg', 9.993, 53.551, true], ['München', 11.582, 48.135, true],
+  ['Köln', 6.96, 50.938, true], ['Frankfurt am Main', 8.682, 50.11, true], ['Stuttgart', 9.18, 48.775, true],
+  ['Düsseldorf', 6.773, 51.228, false], ['Leipzig', 12.373, 51.34, true], ['Dortmund', 7.466, 51.514, false],
+  ['Essen', 7.012, 51.455, false], ['Bremen', 8.802, 53.079, true], ['Dresden', 13.738, 51.05, true],
+  ['Hannover', 9.732, 52.376, true], ['Nürnberg', 11.077, 49.452, true], ['Duisburg', 6.763, 51.435, false],
+  ['Bochum', 7.216, 51.482, false], ['Wuppertal', 7.15, 51.256, false], ['Bielefeld', 8.532, 52.021, false],
+  ['Bonn', 7.1, 50.737, false], ['Münster', 7.628, 51.961, false], ['Karlsruhe', 8.404, 49.007, false],
+  ['Mannheim', 8.466, 49.488, false], ['Augsburg', 10.898, 48.37, false], ['Wiesbaden', 8.24, 50.082, false],
+  ['Aachen', 6.083, 50.776, false], ['Braunschweig', 10.527, 52.269, false], ['Kiel', 10.122, 54.323, true],
+  ['Rostock', 12.14, 54.092, true], ['Freiburg', 7.842, 47.999, true], ['Magdeburg', 11.628, 52.121, false],
+  ['Erfurt', 11.029, 50.978, true], ['Mainz', 8.271, 50.0, false], ['Kassel', 9.498, 51.312, false],
+  ['Saarbrücken', 6.997, 49.24, true], ['Regensburg', 12.101, 49.013, false], ['Würzburg', 9.93, 49.794, false],
+  ['Ulm', 9.992, 48.399, false], ['Passau', 13.463, 48.567, false], ['Potsdam', 13.066, 52.4, false],
+  ['Schwerin', 11.413, 53.636, false], ['Oldenburg', 8.215, 53.143, false], ['Osnabrück', 8.047, 52.279, false],
+  ['Flensburg', 9.436, 54.783, false], ['Konstanz', 9.175, 47.659, false], ['Trier', 6.64, 49.756, false],
+  ['Chemnitz', 12.92, 50.833, false], ['Göttingen', 9.935, 51.534, false], ['Cottbus', 14.334, 51.757, false],
+  ['Garmisch-Partenkirchen', 11.096, 47.492, false], ['Zugspitze', 10.985, 47.421, false], ['Brocken', 10.617, 51.8, false],
+  ['Feldberg (Schwarzwald)', 8.003, 47.874, false], ['Sylt (Westerland)', 8.307, 54.908, false], ['Rügen (Sassnitz)', 13.645, 54.512, false],
+];
