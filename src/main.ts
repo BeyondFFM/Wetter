@@ -141,11 +141,16 @@ const reliefColor = (v: number): RGB => (state.metric === 3 ? seq(v, range) : di
 // ---------- Karte ----------
 maplibregl.setWorkerUrl(workerUrl);
 const wide = window.innerWidth > 980;
+const coarse = window.matchMedia('(pointer: coarse)').matches;
 const map = new maplibregl.Map({
   container: 'map',
   style: 'https://basemaps.cartocdn.com/gl/dark-matter-nolabels-gl-style/style.json',
-  center: [10.45, 51.1], zoom: wide ? 5.5 : 4.9, minZoom: 4.5, maxZoom: 10,
+  ...(wide ? { center: [10.45, 51.1], zoom: 5.5 } : { bounds: [[5.6, 47.0], [15.4, 55.3]], fitBoundsOptions: { padding: 6 } }),
+  minZoom: wide ? 4.5 : 4, maxZoom: 10,
   attributionControl: { compact: true },
+  // Touch: ein Finger scrollt die Seite, zwei Finger bewegen die Karte
+  cooperativeGestures: coarse,
+  locale: { 'CooperativeGesturesHandler.MobileHelpText': 'Mit zwei Fingern die Karte bewegen', 'CooperativeGesturesHandler.WindowsHelpText': 'Strg + Scrollen zum Zoomen', 'CooperativeGesturesHandler.MacHelpText': '⌘ + Scrollen zum Zoomen' },
 });
 if (wide) map.setPadding({ right: 300, top: 0, left: 350, bottom: 0 });
 const overlay = new MapLibreOverlay({ interleaved: false, layers: [] });
@@ -164,7 +169,7 @@ function layers() {
       transitions: { getFillColor: 450, getElevation: 450 },
       updateTriggers: { getFillColor: key, getElevation: key },
       onHover: (info) => hover(info.index, info.x, info.y),
-      onClick: (info) => { if (info.index >= 0) select(info.index, false); },
+      onClick: (info) => { if (info.index >= 0) { select(info.index, false); hover(info.index, info.x, info.y); } },
     }),
     ...(state.relief ? [new GeoJsonLayer<Band['properties']>({
       id: 'relief', data: reliefBands as never, pickable: false, filled: true, stroked: !state.extruded, extruded: state.extruded, wireframe: false,
@@ -199,16 +204,24 @@ const reliefLight = new LightingEffect({
   fill: new DirectionalLight({ color: [150, 160, 255], intensity: 0.5, direction: [2, 1, -0.6] }),
 });
 const redraw = () => overlay.setProps({ layers: layers(), effects: state.relief ? [reliefLight] : [] });
-const applyPitch = () => map.easeTo({ pitch: state.extruded ? (state.relief ? 62 : 52) : 0, bearing: state.extruded ? (state.relief ? -16 : -12) : 0, duration: 800 });
+// Schmale Bildschirme: in der Schrägansicht etwas herauszoomen, sonst wird Deutschland seitlich angeschnitten
+let fitZoom = 0;
+map.once('load', () => { fitZoom = map.getZoom(); });
+const applyPitch = () => map.easeTo({
+  pitch: state.extruded ? (state.relief ? 62 : 52) : 0, bearing: state.extruded ? (state.relief ? -16 : -12) : 0, duration: 800,
+  ...(wide || !fitZoom ? {} : { zoom: fitZoom - (state.extruded ? 0.25 : 0), center: [10.45, 51.1] }),
+});
 
 // ---------- Tooltip ----------
 const tip = $('tip');
 function hover(i: number, x: number, y: number) {
   if (i < 0 || i === undefined) { tip.style.opacity = '0'; return; }
   const nShare = agg.night[i] / (agg.total[i] || 1);
+  const r = $('map').getBoundingClientRect(), tw = Math.min(260, window.innerWidth - 16);
   tip.style.opacity = '1';
-  tip.style.left = `${Math.min(x + 16, window.innerWidth - 220)}px`;
-  tip.style.top = `${y + 16}px`;
+  tip.style.maxWidth = `${tw}px`;
+  tip.style.left = `${Math.max(8, Math.min(r.left + x + 16, window.innerWidth - tw - 8))}px`;
+  tip.style.top = `${Math.max(8, Math.min(r.top + y + 16, window.innerHeight - 130))}px`;
   tip.innerHTML = `<b>Raum ${nearestCity(i)}</b><br>${state.metric === 3 ? '' : `${METRICS[state.metric].label.split(' ')[0]}: <b>${display(i)}</b><br>`}Gesamt <b>${nf(agg.total[i])} mm</b>` +
     `<br><span class="m">nachts ${nf(agg.night[i])} mm (${nf(nShare * 100)} %) · tags ${nf(agg.day[i])} mm</span>`;
 }
@@ -333,7 +346,8 @@ async function init() {
   const cellAt = (e: maplibregl.MapMouseEvent) => cellIndex.get(latLngToCell(e.lngLat.lat, e.lngLat.lng, ds.meta.res)) ?? -1;
   map.on('mousemove', (e) => { if (state.relief) hover(cellAt(e), e.point.x, e.point.y); });
   map.on('mouseout', () => { if (state.relief) tip.style.opacity = '0'; });
-  map.on('click', (e) => { if (!state.relief) return; const i = cellAt(e); if (i >= 0) select(i, false); });
+  map.on('click', (e) => { if (!state.relief) return; const i = cellAt(e); if (i >= 0) { select(i, false); hover(i, e.point.x, e.point.y); } });
+  map.on('movestart', () => { tip.style.opacity = '0'; });
   const bR = $('toggleRelief');
   bR.setAttribute('aria-pressed', String(state.relief));
   bR.onclick = () => {
