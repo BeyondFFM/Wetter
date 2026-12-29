@@ -1,6 +1,7 @@
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
+import { AmbientLight, DirectionalLight, LightingEffect } from '@deck.gl/core';
 import { MapLibreOverlay } from '@deck.gl/maplibre';
 import { H3HexagonLayer } from '@deck.gl/geo-layers';
 import { GeoJsonLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
@@ -61,7 +62,7 @@ const periodText = () => `${state.month ? MONTHS[state.month - 1] : 'Jahr'}${sta
 // ---------- Relief (Isobänder, „Papercut“) ----------
 // Die Hexagon-Werte werden auf ein feines Raster geglättet und in Stufen geschnitten (d3-contour).
 // Jede Stufe ist ein Polygon „Wert ≥ Schwelle“; gestapelt (und im 3D-Modus extrudiert) ergibt das Papierlagen.
-const REL = { gx: 300, l0: 5.6, l1: 15.3, a0: 47.1, a1: 55.2, sigma2: 0.014, cutoff2: 0.04, layerM: 1500 };
+const REL = { gx: 300, l0: 5.6, l1: 15.3, a0: 47.1, a1: 55.2, sigma2: 0.014, cutoff2: 0.04, layerM: 5500 };
 const KX = Math.cos((51 * Math.PI) / 180);
 const REL_GY = Math.round((REL.gx * (REL.a1 - REL.a0)) / ((REL.l1 - REL.l0) * KX));
 interface Band { type: 'Feature'; geometry: { type: 'MultiPolygon'; coordinates: number[][][][] }; properties: { v: number; k: number } }
@@ -167,10 +168,10 @@ function layers() {
     }),
     ...(state.relief ? [new GeoJsonLayer<Band['properties']>({
       id: 'relief', data: reliefBands as never, pickable: false, filled: true, stroked: !state.extruded, extruded: state.extruded, wireframe: false,
-      getFillColor: (f) => [...reliefColor((f as unknown as Band).properties.v), 238],
+      getFillColor: (f) => [...reliefColor((f as unknown as Band).properties.v), 255],
       getElevation: (f) => ((f as unknown as Band).properties.k + 1) * REL.layerM,
       getLineColor: [255, 255, 255, 50], lineWidthMinPixels: 0.8,
-      material: { ambient: 0.45, diffuse: 0.75, shininess: 14 },
+      material: { ambient: 0.6, diffuse: 0.7, shininess: 10, specularColor: [90, 90, 110] },
       updateTriggers: { getFillColor: key, getElevation: key },
     })] : []),
     new GeoJsonLayer({ id: 'states', data: import.meta.env.BASE_URL + 'data/states.geojson', filled: false, stroked: true, getLineColor: [255, 255, 255, 55], lineWidthMinPixels: 1, pickable: false }),
@@ -191,7 +192,14 @@ function layers() {
     })] : []),
   ];
 }
-const redraw = () => overlay.setProps({ layers: layers() });
+// Relief: Hauptlicht schräg von links vorn, damit Lagenkanten Schatten- und Lichtseite bekommen
+const reliefLight = new LightingEffect({
+  ambient: new AmbientLight({ color: [255, 255, 255], intensity: 0.55 }),
+  key: new DirectionalLight({ color: [255, 250, 240], intensity: 2.1, direction: [-1.5, -3, -1.2] }),
+  fill: new DirectionalLight({ color: [150, 160, 255], intensity: 0.5, direction: [2, 1, -0.6] }),
+});
+const redraw = () => overlay.setProps({ layers: layers(), effects: state.relief ? [reliefLight] : [] });
+const applyPitch = () => map.easeTo({ pitch: state.extruded ? (state.relief ? 62 : 52) : 0, bearing: state.extruded ? (state.relief ? -16 : -12) : 0, duration: 800 });
 
 // ---------- Tooltip ----------
 const tip = $('tip');
@@ -318,7 +326,7 @@ async function init() {
   const b3 = $('toggle3d');
   b3.onclick = () => {
     state.extruded = !state.extruded; b3.setAttribute('aria-pressed', String(state.extruded));
-    map.easeTo({ pitch: state.extruded ? 52 : 0, bearing: state.extruded ? -12 : 0, duration: 800 }); redraw();
+    applyPitch(); redraw();
   };
   // Relief: Papier-Polygone sind nicht pickbar -> Zelle über die Mausposition auf der Karte bestimmen
   const cellIndex = new Map(ds.cells.map((c, i) => [c, i] as const));
@@ -331,7 +339,7 @@ async function init() {
   bR.onclick = () => {
     state.relief = !state.relief; bR.setAttribute('aria-pressed', String(state.relief));
     tip.style.opacity = '0';
-    if (state.relief) { buildRelief(); if (!state.extruded) b3.click(); }
+    if (state.relief) { buildRelief(); if (!state.extruded) b3.click(); else applyPitch(); } else if (state.extruded) applyPitch();
     updatePanels(); redraw(); syncHash();
   };
   $('rank').onclick = (e) => { const li = (e.target as HTMLElement).closest('li'); if (li) select(Number(li.dataset.i), true); };
