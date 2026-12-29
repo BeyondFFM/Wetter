@@ -20,11 +20,11 @@ const METRICS = [
 ];
 
 // ---------- Farben ----------
-const DAY: RGB = [240, 180, 90], MID: RGB = [40, 46, 64], NIGHT: RGB = [139, 123, 255];
 // Divergent um den Median: wenig Regen = warmes Sand/Orange, Mitte = hell, viel Regen = dunkles Blau
 const LOW: RGB = [208, 142, 66], CENTER: RGB = [238, 242, 247], HIGH: RGB = [12, 38, 128];
+const DAY: RGB = [226, 160, 62], NIGHT: RGB = [62, 40, 176]; // Nacht/Tag: Mitte hell, Nacht = dunkles Violett
 const mix = (a: RGB, b: RGB, t: number): RGB => a.map((x, i) => Math.round(x + (b[i] - x) * t)) as RGB;
-const div = (v: number) => (v < 0 ? mix(MID, DAY, Math.min(1, -v)) : mix(MID, NIGHT, Math.min(1, v)));
+const div = (v: number) => (v < 0 ? mix(CENTER, DAY, Math.min(1, -v)) : mix(CENTER, NIGHT, Math.min(1, v)));
 const seq = (mm: number, r: { min: number; mid: number; max: number }) =>
   mm < r.mid ? mix(CENTER, LOW, Math.min(1, (r.mid - mm) / (r.mid - r.min || 1))) : mix(CENTER, HIGH, Math.min(1, (mm - r.mid) / (r.max - r.mid || 1)));
 const css = (c: RGB) => `rgb(${c.join(',')})`;
@@ -135,7 +135,7 @@ function updatePanels() {
     bar.style.background = `linear-gradient(90deg,${css(LOW)},${css(CENTER)} 50%,${css(HIGH)})`;
     ticks.innerHTML = [`${nf(range.min)} mm`, `Median ${nf(range.mid)} mm`, `${nf(range.max)} mm`].map((t) => `<span>${t}</span>`).join('');
   } else {
-    bar.style.background = `linear-gradient(90deg,${css(DAY)},${css(MID)} 50%,${css(NIGHT)})`;
+    bar.style.background = `linear-gradient(90deg,${css(DAY)},${css(CENTER)} 50%,${css(NIGHT)})`;
     const s = (r: number) => `${nf((100 * r * agg.hN) / (r * agg.hN + agg.hD))} %`;
     ticks.innerHTML = (state.metric === 1 ? [s(0.5), s(1) + ' (zeitproportional)', s(2)] : ['Tag ×2', 'gleich', 'Nacht ×2']).map((t) => `<span>${t}</span>`).join('');
   }
