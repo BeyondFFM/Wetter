@@ -2,9 +2,9 @@
 """Baut die App-Daten aus dem DWD-RADOLAN-Archiv (RW, stündliche Niederschlagssummen, 1 km).
 
 Quelle: https://opendata.dwd.de/climate_environment/CDC/grids_germany/hourly/radolan/historical/bin/
-Je Monat ein tar.gz (~200 MB) mit Tages-Archiven; darin liegen RW-Dateien alle 10 Minuten
-(jede = Summe der letzten 60 min). Wir nutzen nur die vollen Stunden (Minute 00 UTC), also
-24 disjunkte Stundensummen pro Tag, und rechnen auf lokale Zeit (Europe/Berlin) um.
+Je Monat ein tar.gz (~40–250 MB). Neuere Jahre: Tages-Archive mit RW-Dateien alle 10 Minuten
+(jede = Summe der letzten 60 min); ältere: nur hh:50-Dateien. Wir nutzen überall nur hh:50 UTC,
+also 24 disjunkte Stundensummen pro Tag, und rechnen auf lokale Zeit (Europe/Berlin) um.
 
 Ausgabe (Format siehe README): meta.json, ym.bin, hourly.bin
   python pipeline/build_radolan.py --start 2023-01 --end 2023-12
@@ -99,6 +99,30 @@ def download(year, month):
     raise RuntimeError(f"Download fehlgeschlagen: {url}")
 
 
+RW_NAME = re.compile(r"raa01-rw_10000-(\d{10})-dwd---bin$")
+
+
+def iter_rw(tar_path):
+    """Liefert (UTC-Zeit, Bytes) aller Stundenwerte hh:50. Ältere Archive enthalten die RW-Dateien direkt,
+    neuere verschachtelte Tages-Archive (dort alle 10 min) – beides wird unterstützt."""
+    def pick(name, raw_fn):
+        mt = RW_NAME.search(name)
+        if mt and mt.group(1).endswith("50"):
+            ts = datetime.strptime(mt.group(1), "%y%m%d%H%M").replace(tzinfo=timezone.utc)
+            yield ts, raw_fn()
+    with tarfile.open(tar_path, "r:*") as outer:
+        for m in outer:
+            if not m.isfile():
+                continue
+            if m.name.endswith(".tar.gz") or m.name.endswith(".tar"):
+                with tarfile.open(fileobj=io.BytesIO(outer.extractfile(m).read()), mode="r:*") as inner:
+                    for im in inner:
+                        if im.isfile():
+                            yield from pick(im.name, lambda im=im: inner.extractfile(im).read())
+            else:
+                yield from pick(m.name, lambda m=m: outer.extractfile(m).read())
+
+
 def process_month(year, month, pixmap, n_cells, keep):
     out = CACHE / f"{year}{month:02d}.npz"
     if out.exists():
@@ -110,40 +134,30 @@ def process_month(year, month, pixmap, n_cells, keep):
     mm_n = np.zeros(n_cells); mm_d = np.zeros(n_cells); wet_n = np.zeros(n_cells); wet_d = np.zeros(n_cells)
     hourly = np.zeros((n_cells, 24)); obs = np.zeros(24); h_n = h_d = 0
     stats = {"files": 0, "skipped": 0}
-    with tarfile.open(tar_path, "r:*") as outer:
-        for m in outer:
-            if not m.isfile():
-                continue
-            day_tar = outer.extractfile(m).read()
-            with tarfile.open(fileobj=io.BytesIO(day_tar), mode="r:*") as inner:
-                for im in inner:
-                    mt = re.search(r"-(\d{10})-dwd", im.name)
-                    if not mt or not mt.group(1).endswith("00"):
-                        continue  # nur volle Stunden
-                    ts = datetime.strptime(mt.group(1), "%y%m%d%H%M").replace(tzinfo=timezone.utc)
-                    try:
-                        mm = read_rw(inner.extractfile(im).read())
-                    except Exception as e:  # noqa: BLE001
-                        stats["skipped"] += 1
-                        print(f"  übersprungen {im.name}: {e}", file=sys.stderr)
-                        continue
-                    local = (ts - timedelta(hours=1)).astimezone(BERLIN)  # Summe der Stunde, die um ts endet
-                    v = mm[has]
-                    ok = ~np.isnan(v)
-                    s = np.bincount(pix[ok], weights=v[ok], minlength=n_cells)
-                    c = np.bincount(pix[ok], minlength=n_cells)
-                    cell_mm = np.where(c > 0, s / np.maximum(c, 1), 0.0)
-                    night = local.hour >= NIGHT_START or local.hour < NIGHT_END
-                    key = (local.year, local.month)
-                    if key != (year, month):
-                        continue  # Randstunde gehört (lokal) zum Nachbarmonat, dort aus dessen Archiv
-                    wet = (cell_mm >= WET_MM).astype(np.float64)
-                    if night:
-                        mm_n += cell_mm; wet_n += wet; h_n += 1
-                    else:
-                        mm_d += cell_mm; wet_d += wet; h_d += 1
-                    hourly[:, local.hour] += cell_mm; obs[local.hour] += 1
-                    stats["files"] += 1
+    for ts, raw in iter_rw(tar_path):
+        try:
+            mm = read_rw(raw)
+        except Exception as e:  # noqa: BLE001
+            stats["skipped"] += 1
+            print(f"  übersprungen {ts}: {e}", file=sys.stderr)
+            continue
+        # Datei bei hh:50 = Summe von (hh-1):50 bis hh:50 -> überwiegend Stunde hh; ts-30min trifft diese Stunde
+        local = (ts - timedelta(minutes=30)).astimezone(BERLIN)
+        if (local.year, local.month) != (year, month):
+            continue  # Randstunde gehört (lokal) zum Nachbarmonat
+        v = mm[has]
+        ok = ~np.isnan(v)
+        s = np.bincount(pix[ok], weights=v[ok], minlength=n_cells)
+        c = np.bincount(pix[ok], minlength=n_cells)
+        cell_mm = np.where(c > 0, s / np.maximum(c, 1), 0.0)
+        night = local.hour >= NIGHT_START or local.hour < NIGHT_END
+        wet = (cell_mm >= WET_MM).astype(np.float64)
+        if night:
+            mm_n += cell_mm; wet_n += wet; h_n += 1
+        else:
+            mm_d += cell_mm; wet_d += wet; h_d += 1
+        hourly[:, local.hour] += cell_mm; obs[local.hour] += 1
+        stats["files"] += 1
     CACHE.mkdir(exist_ok=True)
     np.savez_compressed(out, mm_n=mm_n, mm_d=mm_d, wet_n=wet_n, wet_d=wet_d, hourly=hourly, obs=obs, h_n=h_n, h_d=h_d, counts=counts)
     print(f"  {year}-{month:02d}: {stats['files']} Stunden, {stats['skipped']} übersprungen, {int((counts > 0).sum())} Zellen")

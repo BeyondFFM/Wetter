@@ -5,7 +5,7 @@ import { MapLibreOverlay } from '@deck.gl/maplibre';
 import { H3HexagonLayer } from '@deck.gl/geo-layers';
 import { GeoJsonLayer, ScatterplotLayer, TextLayer } from '@deck.gl/layers';
 import { latLngToCell } from 'h3-js';
-import { aggregate, hourlyProfile, loadDataset, type Agg, type Dataset } from './data';
+import { aggregate, availableMonths, hourlyProfile, loadDataset, type Agg, type Dataset } from './data';
 import { CITIES } from './cities';
 
 type RGB = [number, number, number];
@@ -21,23 +21,28 @@ const METRICS = [
 
 // ---------- Farben ----------
 const DAY: RGB = [240, 180, 90], MID: RGB = [40, 46, 64], NIGHT: RGB = [139, 123, 255];
-const SEQ0: RGB = [28, 44, 84], SEQ1: RGB = [96, 206, 236];
+// Divergent um den Median: wenig Regen = warmes Sand/Orange, Mitte = hell, viel Regen = dunkles Blau
+const LOW: RGB = [208, 142, 66], CENTER: RGB = [238, 242, 247], HIGH: RGB = [12, 38, 128];
 const mix = (a: RGB, b: RGB, t: number): RGB => a.map((x, i) => Math.round(x + (b[i] - x) * t)) as RGB;
 const div = (v: number) => (v < 0 ? mix(MID, DAY, Math.min(1, -v)) : mix(MID, NIGHT, Math.min(1, v)));
-const seq = (t: number) => mix(SEQ0, SEQ1, Math.max(0, Math.min(1, t)));
+const seq = (mm: number, r: { min: number; mid: number; max: number }) =>
+  mm < r.mid ? mix(CENTER, LOW, Math.min(1, (r.mid - mm) / (r.mid - r.min || 1))) : mix(CENTER, HIGH, Math.min(1, (mm - r.mid) / (r.max - r.mid || 1)));
 const css = (c: RGB) => `rgb(${c.join(',')})`;
 
 // ---------- Zustand ----------
 const state = { metric: 0, year: 0, month: 0, sel: -1, extruded: false };
-let ds: Dataset, agg: Agg;
-let range = { min: 0, max: 1 };
+let ds: Dataset, agg: Agg, avail: number[] = [];
+const fullYear = () => avail.length === 12;
+const spanLabel = () => (avail.length === 1 ? MONTHS[avail[0] - 1] : `${MONTHS[avail[0] - 1]}–${MONTHS[avail.at(-1)! - 1]}`);
+const perLabel = () => (state.month ? 'im ' + MONTHS[state.month - 1] : fullYear() ? 'pro Jahr' : 'im Zeitraum ' + spanLabel());
+let range = { min: 0, mid: 0.5, max: 1 };
 
 const hash = new URLSearchParams(location.hash.slice(1));
 state.metric = Number(hash.get('m') ?? 0); state.year = Number(hash.get('y') ?? 0); state.month = Number(hash.get('mo') ?? 0);
 
 const value = (i: number) => (state.metric === 3 ? agg.total[i] : state.metric === 2 ? agg.lrWet[i] : agg.lrRate[i]);
 const fillColor = (i: number): [number, number, number, number] => {
-  const c = state.metric === 3 ? seq((agg.total[i] - range.min) / (range.max - range.min || 1)) : div(Math.max(-1, Math.min(1, value(i))));
+  const c = state.metric === 3 ? seq(agg.total[i], range) : div(Math.max(-1, Math.min(1, value(i))));
   return [...c, 225];
 };
 const display = (i: number) => {
@@ -80,11 +85,11 @@ function layers() {
       onClick: (info) => { if (info.index >= 0) select(info.index, false); },
     }),
     new GeoJsonLayer({ id: 'states', data: import.meta.env.BASE_URL + 'data/states.geojson', filled: false, stroked: true, getLineColor: [255, 255, 255, 55], lineWidthMinPixels: 1, pickable: false }),
-    new ScatterplotLayer({ id: 'city-dots', data: CITIES.filter((c) => c[3]), getPosition: (c: (typeof CITIES)[0]) => [c[1], c[2]], getFillColor: [255, 255, 255, 230], radiusMinPixels: 2.5, radiusMaxPixels: 3, parameters: { depthCompare: 'always' } }),
+    new ScatterplotLayer({ id: 'city-dots', data: CITIES.filter((c) => c[3]), getPosition: (c: (typeof CITIES)[0]) => [c[1], c[2]], getFillColor: [16, 20, 32, 255], stroked: true, getLineColor: [255, 255, 255, 255], lineWidthMinPixels: 1.2, radiusMinPixels: 3, radiusMaxPixels: 3.5, parameters: { depthCompare: 'always' } }),
     new TextLayer({
       id: 'city-labels', data: CITIES.filter((c) => c[3]), getPosition: (c: (typeof CITIES)[0]) => [c[1], c[2]], getText: (c: (typeof CITIES)[0]) => c[0],
-      getSize: 12, getColor: [225, 230, 245, 235], getTextAnchor: 'start', getAlignmentBaseline: 'center', getPixelOffset: [8, 0],
-      characterSet: 'auto', fontFamily: 'Inter, system-ui, -apple-system, sans-serif', fontWeight: 500, fontSettings: { sdf: true }, outlineWidth: 2, outlineColor: [11, 14, 22, 235], parameters: { depthCompare: 'always' },
+      getSize: 12, getColor: [16, 20, 32, 255], getTextAnchor: 'start', getAlignmentBaseline: 'center', getPixelOffset: [8, 0],
+      characterSet: 'auto', fontFamily: 'Inter, system-ui, -apple-system, sans-serif', fontWeight: 500, fontSettings: { sdf: true }, outlineWidth: 3, outlineColor: [255, 255, 255, 235], parameters: { depthCompare: 'always' },
     }),
     ...(state.sel >= 0 ? [new H3HexagonLayer<number>({
       id: 'sel', data: [state.sel], getHexagon: (i) => ds.cells[i], filled: false, stroked: true, extruded: false, getLineColor: [255, 255, 255, 255], lineWidthMinPixels: 2.5, coverage: 0.96,
@@ -115,7 +120,7 @@ function updatePanels() {
   const kpi = state.metric === 3 ? `${nf(avgTotal)} mm` : state.metric === 1 ? `${nf(share, 1)} %` : `×${nf(2 ** pooled, 2)}`;
   $('kpi').innerHTML = `${kpi}<span> Deutschland Ø</span>`;
   const over = (agg.lrRate.reduce((s, v) => s + (v > 0 ? 1 : 0), 0) / n) * 100;
-  $('kpi-note').innerHTML = `Gesamtregen Ø <b>${nf(avgTotal)} mm</b> ${state.month ? 'im ' + MONTHS[state.month - 1] : 'pro Jahr'}${state.year ? ' ' + state.year : ''}<br>${nf(over)} % der Fläche: nachts mehr Regen je Stunde`;
+  $('kpi-note').innerHTML = `Gesamtregen Ø <b>${nf(avgTotal)} mm</b> ${perLabel()}${state.year ? ' ' + state.year : ''}<br>${nf(over)} % der Fläche: nachts mehr Regen je Stunde`;
 
   const order = [...ds.cells.keys()].sort((a, b) => value(b) - value(a));
   const seen = new Set<string>(), top: number[] = [];
@@ -124,11 +129,11 @@ function updatePanels() {
   $('rank').innerHTML = top.map((i) => `<li data-i="${i}"><span>Raum ${nearestCity(i)}</span><em>${display(i)}</em></li>`).join('');
 
   // Legende
-  $('legend-title').textContent = METRICS[state.metric].title + (state.metric === 3 ? ` (${state.month ? 'pro Monat' : 'pro Jahr'})` : '');
+  $('legend-title').textContent = METRICS[state.metric].title + (state.metric === 3 ? ` (${state.month ? 'pro Monat' : fullYear() ? 'pro Jahr' : 'Zeitraum ' + spanLabel()})` : '');
   const bar = $('legend-bar'), ticks = $('legend-ticks');
   if (state.metric === 3) {
-    bar.style.background = `linear-gradient(90deg,${css(SEQ0)},${css(SEQ1)})`;
-    ticks.innerHTML = [range.min, (range.min + range.max) / 2, range.max].map((v) => `<span>${nf(v)} mm</span>`).join('');
+    bar.style.background = `linear-gradient(90deg,${css(LOW)},${css(CENTER)} 50%,${css(HIGH)})`;
+    ticks.innerHTML = [`${nf(range.min)} mm`, `Median ${nf(range.mid)} mm`, `${nf(range.max)} mm`].map((t) => `<span>${t}</span>`).join('');
   } else {
     bar.style.background = `linear-gradient(90deg,${css(DAY)},${css(MID)} 50%,${css(NIGHT)})`;
     const s = (r: number) => `${nf((100 * r * agg.hN) / (r * agg.hN + agg.hD))} %`;
@@ -174,7 +179,8 @@ function select(i: number, fly: boolean) {
 // ---------- Steuerung ----------
 function recompute() {
   agg = aggregate(ds, { year: state.year, month: state.month });
-  range = { min: Math.min(...agg.total), max: Math.max(...agg.total) };
+  const sorted = [...agg.total].sort((a, b) => a - b);
+  range = { min: sorted[0], mid: sorted[sorted.length >> 1], max: sorted.at(-1)! };
   updatePanels(); redraw(); syncHash();
 }
 function syncHash() {
@@ -195,15 +201,19 @@ function seg(el: HTMLElement, labels: string[], current: number, on: (i: number)
 async function init() {
   ds = await loadDataset();
   const { years } = ds.meta;
+  avail = availableMonths(ds.meta);
+  if (state.month && !avail.includes(state.month)) state.month = 0;
+  const yrLabel = years.length > 1 ? `Ø ${years[0]}–${years.at(-1)}` : `${years[0]}`;
   if (!years.includes(state.year)) state.year = 0;
-  $('subtitle').textContent = `Wo regnet es nachts stärker als tagsüber? · Ø ${years[0]}–${years.at(-1)}`;
+  $('subtitle').textContent = `Wo regnet es nachts stärker als tagsüber? · ${yrLabel}${fullYear() ? '' : ' (' + spanLabel() + ')'}`;
   $('source').innerHTML = ds.meta.synthetic
     ? `<span class="badge demo">Demo-Daten</span>${ds.meta.source}. Echte Daten: <code>pipeline/build_radolan.py</code> (DWD RADOLAN).`
     : `<span class="badge">Daten</span>${ds.meta.source}. Nacht = ${ds.meta.nightStart}–${ds.meta.nightEnd} Uhr lokale Zeit.`;
 
   seg($('metric'), METRICS.map((m) => m.label), state.metric, (i) => { state.metric = i; recompute(); });
   seg($('months'), ['Alle', ...MONTHS], state.month, (i) => { state.month = i; recompute(); });
-  $<HTMLSelectElement>('year').innerHTML = `<option value="0">${years[0]}–${years.at(-1)}</option>` + [...years].reverse().map((y) => `<option value="${y}">${y}</option>`).join('');
+  [...$('months').children].forEach((b, k) => { if (k > 0 && !avail.includes(k)) (b as HTMLButtonElement).disabled = true; });
+  $<HTMLSelectElement>('year').innerHTML = `<option value="0">${yrLabel.replace('Ø ', '')}</option>` + (years.length > 1 ? [...years].reverse().map((y) => `<option value="${y}">${y}</option>`).join('') : '');
   $<HTMLSelectElement>('year').value = String(state.year);
   $<HTMLSelectElement>('year').onchange = (e) => { state.year = Number((e.target as HTMLSelectElement).value); recompute(); };
 

@@ -14,7 +14,8 @@ h2 { margin: 0 0 10px; font-size: 11px; font-weight: 600; letter-spacing: .08em;
 .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
 .seg { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; background: rgba(255, 255, 255, .05); border-radius: 10px; }
 .seg button, .chip { all: unset; cursor: pointer; font-size: 12px; padding: 6px 10px; border-radius: 7px; color: var(--muted); }
-.seg button:hover, .chip:hover { color: var(--text); }
+.seg button:disabled { opacity: .3; cursor: default; }
+.seg button:hover:not(:disabled), .chip:hover { color: var(--text); }
 .seg button.on, .chip[aria-pressed="true"] { background: rgba(255, 255, 255, .13); color: #fff; }
 .chip { background: rgba(255, 255, 255, .05); border-radius: 10px; }
 .months button { padding: 6px 7px; }

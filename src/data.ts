@@ -59,5 +59,11 @@ export function aggregate(ds: Dataset, f: Filter): Agg {
 export function hourlyProfile(ds: Dataset, cell: number, month: number): number[] {
   const ms = month ? [month - 1] : [...Array(12).keys()];
   const days = ms.reduce((a, m) => a + ds.meta.hourlyDays[m], 0);
+  if (days === 0) return new Array(24).fill(0);
   return Array.from({ length: 24 }, (_, h) => ms.reduce((a, m) => a + ds.hourly[(cell * 12 + m) * 24 + h], 0) / 100 / days);
+}
+
+/** Monate (1–12), für die Daten vorliegen. */
+export function availableMonths(meta: Meta): number[] {
+  return [...Array(12).keys()].filter((m) => meta.years.some((_, y) => meta.hoursNight[y * 12 + m] > 0)).map((m) => m + 1);
 }
